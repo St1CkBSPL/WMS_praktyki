@@ -1,0 +1,953 @@
+@page "/stocks"
+@layout DashboardLayout
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.EntityFrameworkCore
+@using SystemWMS.Data
+@using SystemWMS.Models
+@inject IDbContextFactory<WmsDbContext> DbFactory
+@inject NavigationManager Navigation
+
+<PageTitle>Części i magazyn</PageTitle>
+
+<div class="stocks-page">
+    <header class="stocks-header">
+        <div>
+            <h2 class="stocks-title">Magazyn Części</h2>
+            <div class="stocks-subtitle">Zarządzanie stanem magazynowym</div>
+        </div>
+
+        <div class="stocks-toolbar">
+            <select class="form-select stocks-warehouse-filter" value="@SelectedWarehouseId" @onchange="WarehouseChangedAsync"
+                    aria-label="Filtr magazynu">
+                <option value="">Wszystkie magazyny</option>
+                @foreach (var warehouse in Warehouses)
+                {
+                    <option value="@warehouse.Id">@warehouse.Nazwa</option>
+                }
+            </select>
+            <InputText class="form-control stocks-search" placeholder="Szukaj części..." @bind-Value="SearchText" />
+            <select class="form-select stocks-page-size" @bind="PageSize">
+                <option value="5">5 / strona</option>
+                <option value="10">10 / strona</option>
+                <option value="20">20 / strona</option>
+            </select>
+            <button type="button" class="btn stocks-btn stocks-btn--primary" @onclick="OpenAddForm">
+                + Dodaj część
+            </button>
+        </div>
+    </header>
+
+    @if (!string.IsNullOrWhiteSpace(UserMessage))
+    {
+        <div class="alert @(MessageIsError ? "alert-danger" : "alert-success") py-2 px-3 stocks-alert" role="alert">
+            @UserMessage
+        </div>
+    }
+
+    @if (IsFormOpen)
+    {
+        <section class="stocks-form-card">
+            <div class="stocks-form-header">
+                <h3>@(EditingPartId.HasValue ? "Edytuj część" : "Dodaj część")</h3>
+                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="CancelForm">Anuluj</button>
+            </div>
+
+            <EditForm Model="PartForm" OnValidSubmit="SavePartAsync">
+                <DataAnnotationsValidator />
+                <ValidationSummary />
+
+                <div class="stocks-form-grid">
+                    <div class="stocks-field">
+                        <label>Nazwa</label>
+                        <InputText class="form-control" @bind-Value="PartForm.Nazwa" />
+                    </div>
+
+                    <div class="stocks-field">
+                        <label>SKU</label>
+                        <InputText class="form-control" @bind-Value="PartForm.Sku" />
+                    </div>
+
+                    <div class="stocks-field">
+                        <label>Kategoria</label>
+                        <InputText class="form-control" @bind-Value="PartForm.Kategoria" />
+                    </div>
+
+                    <div class="stocks-field">
+                        <label>Magazyn</label>
+                        <InputSelect class="form-select" @bind-Value="PartForm.MagazynId">
+                            <option value="">Wybierz magazyn</option>
+                            @foreach (var warehouse in Warehouses)
+                            {
+                                <option value="@warehouse.Id">@warehouse.Nazwa</option>
+                            }
+                        </InputSelect>
+                    </div>
+
+                    <div class="stocks-field">
+                        <label>Lokalizacja w magazynie</label>
+                        <InputText class="form-control" @bind-Value="PartForm.LokalizacjaMagazyn" />
+                    </div>
+
+                    <div class="stocks-field">
+                        <label>Ilość</label>
+                        <InputNumber class="form-control" @bind-Value="PartForm.IloscNaStanie" />
+                    </div>
+
+                    <div class="stocks-field">
+                        <label>Minimalny poziom</label>
+                        <InputNumber class="form-control" @bind-Value="PartForm.MinLevel" />
+                    </div>
+                </div>
+
+                <div class="stocks-form-actions">
+                    <button type="submit" class="btn stocks-btn stocks-btn--primary">
+                        @(EditingPartId.HasValue ? "Zapisz zmiany" : "Dodaj część")
+                    </button>
+                    <button type="button" class="btn stocks-btn stocks-btn--ghost" @onclick="CancelForm">Wyczyść</button>
+                </div>
+            </EditForm>
+        </section>
+    }
+
+    @if (IsMovementModalOpen)
+    {
+        <section class="stocks-form-card">
+            <div class="stocks-form-header">
+                <h3>@(MovementForm.TypRuchu == "Przyjecie" ? "Przyjęcie na magazyn" : "Wydanie z magazynu") - @MovementForm.NazwaCzesci</h3>
+                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="CloseMovementModal">Anuluj</button>
+            </div>
+
+            <EditForm Model="MovementForm" OnValidSubmit="SaveMovementAsync">
+                <DataAnnotationsValidator />
+                <ValidationSummary />
+
+                <div class="stocks-form-grid stocks-form-grid--movement">
+                    <div class="stocks-field">
+                        <label>Ilość</label>
+                        <InputNumber class="form-control" @bind-Value="MovementForm.Ilosc" />
+                    </div>
+
+                    <div class="stocks-field stocks-field--full">
+                        <label>Uwagi</label>
+                        <InputTextArea class="form-control" rows="2" @bind-Value="MovementForm.Uwagi" />
+                    </div>
+                </div>
+
+                <div class="stocks-form-actions">
+                    <button type="submit" class="btn stocks-btn stocks-btn--primary">Zapisz ruch</button>
+                    <button type="button" class="btn stocks-btn stocks-btn--ghost" @onclick="CloseMovementModal">Anuluj</button>
+                </div>
+            </EditForm>
+        </section>
+    }
+
+    @if (IsLoading)
+    {
+        <div class="stocks-loading">Ładowanie danych z bazy...</div>
+    }
+
+    <section class="stocks-table-card">
+        <div class="table-responsive">
+            <table class="table table-sm stocks-table">
+                <thead>
+                    <tr>
+                        <th><button type="button" class="stocks-sort-btn" @onclick="() => SetSort(SortField.Nazwa)">Nazwa @SortIndicator(SortField.Nazwa)</button></th>
+                        <th><button type="button" class="stocks-sort-btn" @onclick="() => SetSort(SortField.Sku)">SKU @SortIndicator(SortField.Sku)</button></th>
+                        <th><button type="button" class="stocks-sort-btn" @onclick="() => SetSort(SortField.Kategoria)">Kategoria @SortIndicator(SortField.Kategoria)</button></th>
+                        <th><button type="button" class="stocks-sort-btn" @onclick="() => SetSort(SortField.Magazyn)">Magazyn @SortIndicator(SortField.Magazyn)</button></th>
+                        <th class="text-end"><button type="button" class="stocks-sort-btn stocks-sort-btn--right" @onclick="() => SetSort(SortField.Ilosc)">Ilość @SortIndicator(SortField.Ilosc)</button></th>
+                        <th class="text-end"><button type="button" class="stocks-sort-btn stocks-sort-btn--right" @onclick="() => SetSort(SortField.MinLevel)">Min @SortIndicator(SortField.MinLevel)</button></th>
+                        <th><button type="button" class="stocks-sort-btn" @onclick="() => SetSort(SortField.Status)">Status @SortIndicator(SortField.Status)</button></th>
+                        <th>Akcje</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (PagedParts.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="8" class="stocks-empty">Brak części do wyświetlenia.</td>
+                        </tr>
+                    }
+                    else
+                    {
+                        @foreach (var part in PagedParts)
+                        {
+                            <tr>
+                                <td>
+                                    <div class="stocks-name">@part.Nazwa</div>
+                                    @if (!string.IsNullOrWhiteSpace(part.LokalizacjaMagazyn))
+                                    {
+                                        <div class="stocks-location">@part.LokalizacjaMagazyn</div>
+                                    }
+                                </td>
+                                <td>@part.Sku</td>
+                                <td>@(string.IsNullOrWhiteSpace(part.Kategoria) ? "-" : part.Kategoria)</td>
+                                <td>
+                                    @if (part.Magazyn is not null)
+                                    {
+                                        <span class="stocks-warehouse @GetWarehouseClass(part.Magazyn.Id)">
+                                            @part.Magazyn.Nazwa
+                                        </span>
+                                    }
+                                    else
+                                    {
+                                        <span class="stocks-warehouse stocks-warehouse--none">Nieprzypisany</span>
+                                    }
+                                </td>
+                                <td class="text-end stocks-qty-cell">@part.IloscNaStanie.GetValueOrDefault(0)</td>
+                                <td class="text-end">@part.MinLevel.GetValueOrDefault(0)</td>
+                                <td>
+                                    <span class="stocks-status @GetStatusClass(part)">
+                                        @GetStatusLabel(part)
+                                    </span>
+                                </td>
+                                <td>
+                                    <div class="stocks-actions">
+                                        <button type="button" class="btn stocks-icon-btn" title="Przyjęcie"
+                                                @onclick='() => OpenMovementModal(part.Id, "Przyjecie")'>P</button>
+                                        <button type="button" class="btn stocks-icon-btn" title="Wydanie"
+                                                @onclick='() => OpenMovementModal(part.Id, "Wydanie")'>W</button>
+                                        <a class="btn stocks-icon-btn" title="Generuj etykietę PDF"
+                                           aria-label="Generuj etykietę PDF dla @part.Nazwa"
+                                           href="/api/parts/@part.Id/label" target="_blank">🏷</a>
+                                        <button type="button" class="btn stocks-icon-btn" title="Edytuj"
+                                                @onclick="() => EditPart(part.Id)">✎</button>
+                                        <button type="button" class="btn stocks-icon-btn stocks-icon-btn--danger" title="Usuń"
+                                                @onclick="() => OpenDeleteConfirm(part.Id)">🗑</button>
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <div class="stocks-pagination">
+        <button type="button" class="btn stocks-btn stocks-btn--ghost" disabled="@(CurrentPage <= 1)" @onclick="PrevPage">Poprzednia</button>
+        <span>Strona @CurrentPage z @TotalPages</span>
+        <button type="button" class="btn stocks-btn stocks-btn--ghost" disabled="@(CurrentPage >= TotalPages)" @onclick="NextPage">Następna</button>
+    </div>
+
+    <section class="stocks-history-card">
+        <div class="stocks-history-header">
+            <h3>Historia ruchów magazynowych</h3>
+        </div>
+        @if (RecentMovements.Count == 0)
+        {
+            <div class="stocks-history-empty">Brak ruchów magazynowych.</div>
+        }
+        else
+        {
+            <div class="table-responsive">
+                <table class="table table-sm stocks-history-table">
+                    <thead>
+                        <tr>
+                            <th>Data</th>
+                            <th>Część</th>
+                            <th>Typ</th>
+                            <th class="text-end">Ilość</th>
+                            <th class="text-end">Przed</th>
+                            <th class="text-end">Po</th>
+                            <th>Uwagi</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var movement in RecentMovements)
+                        {
+                            <tr>
+                                <td>@movement.DataUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</td>
+                                <td>@movement.NazwaCzesci</td>
+                                <td>
+                                    <span class="stocks-status @(movement.TypRuchu == "Wydanie" ? "stocks-status--warn" : "stocks-status--ok")">
+                                        @movement.TypRuchu
+                                    </span>
+                                </td>
+                                <td class="text-end">@movement.Ilosc</td>
+                                <td class="text-end">@movement.IloscPrzed</td>
+                                <td class="text-end">@movement.IloscPo</td>
+                                <td>@(string.IsNullOrWhiteSpace(movement.Uwagi) ? "-" : movement.Uwagi)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+</div>
+
+@if (DeleteCandidate is not null)
+{
+    <div class="stocks-modal-backdrop">
+        <div class="stocks-modal">
+            <h4>Potwierdź usunięcie</h4>
+            <p>Czy na pewno chcesz usunąć część: <strong>@DeleteCandidate.Nazwa</strong>?</p>
+            <div class="stocks-modal-actions">
+                <button type="button" class="btn stocks-btn stocks-btn--danger" @onclick="ConfirmDeleteAsync">Usuń</button>
+                <button type="button" class="btn stocks-btn stocks-btn--ghost" @onclick="CloseDeleteConfirm">Anuluj</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<Czesc> Parts { get; set; } = new();
+    private List<Magazyn> Warehouses { get; set; } = new();
+    private List<RuchMagazynowy> RecentMovements { get; set; } = new();
+    private StockPartForm PartForm { get; set; } = new();
+    private StockMovementForm MovementForm { get; set; } = new();
+    private int? EditingPartId { get; set; }
+    private bool IsFormOpen { get; set; }
+    private bool IsMovementModalOpen { get; set; }
+    private bool IsLoading { get; set; }
+    private string SearchText { get; set; } = string.Empty;
+    private int pageSize = 10;
+    private int PageSize
+    {
+        get => pageSize;
+        set
+        {
+            pageSize = value <= 0 ? 10 : value;
+            CurrentPage = 1;
+        }
+    }
+    private int CurrentPage { get; set; } = 1;
+    private SortField ActiveSort { get; set; } = SortField.Nazwa;
+    private bool SortDesc { get; set; }
+    private Czesc? DeleteCandidate { get; set; }
+    private string? UserMessage { get; set; }
+    private bool MessageIsError { get; set; }
+
+    [SupplyParameterFromQuery(Name = "magazyn_id")]
+    private int? SelectedWarehouseId { get; set; }
+
+    private List<Czesc> FilteredSortedParts => ApplySorting(
+            Parts.Where(p =>
+                string.IsNullOrWhiteSpace(SearchText)
+                || p.Nazwa.Contains(SearchText, StringComparison.OrdinalIgnoreCase)
+                || p.Sku.Contains(SearchText, StringComparison.OrdinalIgnoreCase)
+                || (!string.IsNullOrWhiteSpace(p.Kategoria) && p.Kategoria.Contains(SearchText, StringComparison.OrdinalIgnoreCase))))
+        .ToList();
+
+    private List<Czesc> PagedParts
+    {
+        get
+        {
+            EnsurePageInRange();
+            return FilteredSortedParts
+                .Skip((CurrentPage - 1) * PageSize)
+                .Take(PageSize)
+                .ToList();
+        }
+    }
+
+    private int TotalPages => Math.Max(1, (int)Math.Ceiling(FilteredSortedParts.Count / (double)PageSize));
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadDataAsync();
+    }
+
+    private void OpenAddForm()
+    {
+        EditingPartId = null;
+        PartForm = new StockPartForm();
+        IsFormOpen = true;
+    }
+
+    private void EditPart(int id)
+    {
+        var part = Parts.FirstOrDefault(p => p.Id == id);
+        if (part is null)
+        {
+            SetMessage("Nie znaleziono części do edycji.", true);
+            return;
+        }
+
+        EditingPartId = id;
+        PartForm = new StockPartForm
+        {
+            Nazwa = part.Nazwa,
+            Sku = part.Sku,
+            Kategoria = part.Kategoria,
+            LokalizacjaMagazyn = part.LokalizacjaMagazyn,
+            MagazynId = part.MagazynId,
+            IloscNaStanie = part.IloscNaStanie.GetValueOrDefault(0),
+            MinLevel = part.MinLevel.GetValueOrDefault(0)
+        };
+        IsFormOpen = true;
+    }
+
+    private async Task SavePartAsync()
+    {
+        try
+        {
+            await using var db = await DbFactory.CreateDbContextAsync();
+            if (EditingPartId.HasValue)
+            {
+                var existing = await db.Czesci.FirstOrDefaultAsync(c => c.Id == EditingPartId.Value);
+                if (existing is null)
+                {
+                    SetMessage("Nie znaleziono części do zapisu.", true);
+                    return;
+                }
+
+                existing.Nazwa = PartForm.Nazwa.Trim();
+                existing.Sku = PartForm.Sku.Trim();
+                existing.Kategoria = NormalizeOptional(PartForm.Kategoria);
+                existing.LokalizacjaMagazyn = NormalizeOptional(PartForm.LokalizacjaMagazyn);
+                existing.MagazynId = PartForm.MagazynId;
+                existing.IloscNaStanie = ClampMin(PartForm.IloscNaStanie, 0);
+                existing.MinLevel = ClampMin(PartForm.MinLevel, 0);
+                SetMessage($"Zapisano część: {existing.Nazwa}", false);
+            }
+            else
+            {
+                var newPart = new Czesc
+                {
+                    Nazwa = PartForm.Nazwa.Trim(),
+                    Sku = PartForm.Sku.Trim(),
+                    Kategoria = NormalizeOptional(PartForm.Kategoria),
+                    LokalizacjaMagazyn = NormalizeOptional(PartForm.LokalizacjaMagazyn),
+                    MagazynId = PartForm.MagazynId,
+                    IloscNaStanie = ClampMin(PartForm.IloscNaStanie, 0),
+                    MinLevel = ClampMin(PartForm.MinLevel, 0)
+                };
+                db.Czesci.Add(newPart);
+                SetMessage($"Dodano część: {newPart.Nazwa}", false);
+            }
+
+            await db.SaveChangesAsync();
+            await LoadDataAsync();
+            CancelForm();
+        }
+        catch (Exception ex)
+        {
+            SetMessage($"Błąd zapisu do bazy: {FormatDbError(ex)}", true);
+        }
+    }
+
+    private void OpenMovementModal(int id, string type)
+    {
+        var part = Parts.FirstOrDefault(p => p.Id == id);
+        if (part is null)
+        {
+            SetMessage("Nie znaleziono części do ruchu.", true);
+            return;
+        }
+
+        MovementForm = new StockMovementForm
+        {
+            CzescId = part.Id,
+            NazwaCzesci = part.Nazwa,
+            TypRuchu = type,
+            Ilosc = 1
+        };
+        IsMovementModalOpen = true;
+    }
+
+    private void CloseMovementModal()
+    {
+        MovementForm = new StockMovementForm();
+        IsMovementModalOpen = false;
+    }
+
+    private async Task SaveMovementAsync()
+    {
+        try
+        {
+            await using var db = await DbFactory.CreateDbContextAsync();
+            var part = await db.Czesci.FirstOrDefaultAsync(c => c.Id == MovementForm.CzescId);
+            if (part is null)
+            {
+                SetMessage("Nie znaleziono części do ruchu.", true);
+                return;
+            }
+
+            var qtyBefore = part.IloscNaStanie.GetValueOrDefault(0);
+            var delta = ClampMin(MovementForm.Ilosc, 1);
+            var movementType = MovementForm.TypRuchu;
+            var isIssue = string.Equals(movementType, "Wydanie", StringComparison.Ordinal);
+            var qtyAfter = isIssue ? qtyBefore - delta : qtyBefore + delta;
+
+            if (qtyAfter < 0)
+            {
+                SetMessage("Brak wystarczającej ilości na stanie do wydania.", true);
+                return;
+            }
+
+            part.IloscNaStanie = qtyAfter;
+
+            db.RuchyMagazynowe.Add(new RuchMagazynowy
+            {
+                CzescId = part.Id,
+                NazwaCzesci = part.Nazwa,
+                TypRuchu = movementType,
+                Ilosc = delta,
+                IloscPrzed = qtyBefore,
+                IloscPo = qtyAfter,
+                DataUtc = DateTime.UtcNow,
+                Uwagi = NormalizeOptional(MovementForm.Uwagi)
+            });
+
+            await db.SaveChangesAsync();
+            await LoadDataAsync();
+            CloseMovementModal();
+            SetMessage($"Zapisano ruch: {movementType} ({delta}) dla {part.Nazwa}.", false);
+        }
+        catch (Exception ex)
+        {
+            SetMessage($"Błąd zapisu ruchu: {FormatDbError(ex)}", true);
+        }
+    }
+
+    private void OpenDeleteConfirm(int id)
+    {
+        DeleteCandidate = Parts.FirstOrDefault(p => p.Id == id);
+    }
+
+    private void CloseDeleteConfirm()
+    {
+        DeleteCandidate = null;
+    }
+
+    private async Task ConfirmDeleteAsync()
+    {
+        if (DeleteCandidate is null)
+        {
+            return;
+        }
+
+        var id = DeleteCandidate.Id;
+        try
+        {
+            await using var db = await DbFactory.CreateDbContextAsync();
+            var part = await db.Czesci.FirstOrDefaultAsync(c => c.Id == id);
+            if (part is null)
+            {
+                SetMessage("Nie znaleziono części do usunięcia.", true);
+                return;
+            }
+
+            var movements = await db.RuchyMagazynowe.Where(r => r.CzescId == id).ToListAsync();
+            if (movements.Count > 0)
+            {
+                db.RuchyMagazynowe.RemoveRange(movements);
+            }
+
+            db.Czesci.Remove(part);
+            await db.SaveChangesAsync();
+            await LoadDataAsync();
+            SetMessage($"Usunięto część: {part.Nazwa}", false);
+            CloseDeleteConfirm();
+
+            if (EditingPartId == id)
+            {
+                CancelForm();
+            }
+        }
+        catch (Exception ex)
+        {
+            SetMessage($"Błąd usuwania części: {FormatDbError(ex)}", true);
+        }
+    }
+
+    private async Task LoadDataAsync()
+    {
+        IsLoading = true;
+        try
+        {
+            await using var db = await DbFactory.CreateDbContextAsync();
+            await RecreatePartsForLegacyDatabaseAsync(db);
+            await SeedIfEmptyAsync(db);
+
+            Warehouses = await db.Magazyny
+                .AsNoTracking()
+                .OrderBy(m => m.Nazwa)
+                .ToListAsync();
+
+            if (SelectedWarehouseId.HasValue
+                && Warehouses.All(m => m.Id != SelectedWarehouseId.Value))
+            {
+                SelectedWarehouseId = null;
+                Navigation.NavigateTo("/stocks", replace: true);
+                SetMessage("Wybrany magazyn nie istnieje. Wyświetlono wszystkie magazyny.", true);
+            }
+
+            var partsQuery = db.Czesci
+                .AsNoTracking()
+                .Include(c => c.Magazyn)
+                .AsQueryable();
+
+            if (SelectedWarehouseId.HasValue)
+            {
+                partsQuery = partsQuery.Where(c => c.MagazynId == SelectedWarehouseId.Value);
+            }
+
+            Parts = await partsQuery.ToListAsync();
+
+            RecentMovements = await db.RuchyMagazynowe
+                .AsNoTracking()
+                .OrderByDescending(r => r.DataUtc)
+                .Take(15)
+                .ToListAsync();
+
+            EnsurePageInRange();
+        }
+        catch (Exception ex)
+        {
+            SetMessage($"Błąd odczytu z bazy: {FormatDbError(ex)}", true);
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+
+    private static async Task RecreatePartsForLegacyDatabaseAsync(WmsDbContext db)
+    {
+        const string sql =
+            """
+            IF OBJECT_ID(N'[dbo].[Magazyny]', N'U') IS NULL
+            BEGIN
+                CREATE TABLE [dbo].[Magazyny]
+                (
+                    [Id] int IDENTITY(1,1) NOT NULL,
+                    [Nazwa] nvarchar(100) NOT NULL,
+                    CONSTRAINT [PK_Magazyny] PRIMARY KEY ([Id])
+                );
+
+                CREATE UNIQUE INDEX [IX_Magazyny_Nazwa]
+                    ON [dbo].[Magazyny] ([Nazwa]);
+            END;
+
+            IF NOT EXISTS (SELECT 1 FROM [dbo].[Magazyny] WHERE [Nazwa] = N'Magazyn A')
+                INSERT INTO [dbo].[Magazyny] ([Nazwa]) VALUES (N'Magazyn A');
+            IF NOT EXISTS (SELECT 1 FROM [dbo].[Magazyny] WHERE [Nazwa] = N'Magazyn B')
+                INSERT INTO [dbo].[Magazyny] ([Nazwa]) VALUES (N'Magazyn B');
+            IF NOT EXISTS (SELECT 1 FROM [dbo].[Magazyny] WHERE [Nazwa] = N'Magazyn C')
+                INSERT INTO [dbo].[Magazyny] ([Nazwa]) VALUES (N'Magazyn C');
+
+            IF COL_LENGTH(N'dbo.Czesci', N'MagazynId') IS NULL
+                ALTER TABLE [dbo].[Czesci] ADD [MagazynId] int NULL;
+
+            IF OBJECT_ID(N'[dbo].[WmsDataRepairs]', N'U') IS NULL
+            BEGIN
+                CREATE TABLE [dbo].[WmsDataRepairs]
+                (
+                    [Id] nvarchar(100) NOT NULL,
+                    [AppliedUtc] datetime2 NOT NULL,
+                    CONSTRAINT [PK_WmsDataRepairs] PRIMARY KEY ([Id])
+                );
+            END;
+
+            IF NOT EXISTS (
+                SELECT 1 FROM [dbo].[WmsDataRepairs]
+                WHERE [Id] = N'RecreatePartsWithWarehouses')
+            BEGIN
+                DELETE FROM [dbo].[RuchyMagazynowe];
+                DELETE FROM [dbo].[Czesci];
+
+                EXEC(N'
+                    INSERT INTO [dbo].[Czesci]
+                        ([Nazwa], [Sku], [Kategoria], [LokalizacjaMagazyn],
+                         [IloscNaStanie], [MinLevel], [MagazynId])
+                    VALUES
+                        (N''Łożysko'', N''LOZ-01'', N''Podzespół trwały'', N''A1-03'',
+                         16, 8, (SELECT [Id] FROM [dbo].[Magazyny] WHERE [Nazwa] = N''Magazyn A'')),
+                        (N''Silnik'', N''SIL-02'', N''Materiał eksploatacyjny'', N''B2-11'',
+                         6, 10, (SELECT [Id] FROM [dbo].[Magazyny] WHERE [Nazwa] = N''Magazyn B'')),
+                        (N''Uszczelka'', N''USZ-07'', N''Materiał eksploatacyjny'', N''A2-01'',
+                         12, 5, (SELECT [Id] FROM [dbo].[Magazyny] WHERE [Nazwa] = N''Magazyn A'')),
+                        (N''Śruba'', N''SRU-44'', N''Podzespół trwały'', N''C4-09'',
+                         40, 15, (SELECT [Id] FROM [dbo].[Magazyny] WHERE [Nazwa] = N''Magazyn C''));
+                ');
+
+                INSERT INTO [dbo].[WmsDataRepairs] ([Id], [AppliedUtc])
+                VALUES (N'RecreatePartsWithWarehouses', SYSUTCDATETIME());
+            END;
+
+            IF NOT EXISTS (
+                SELECT 1 FROM [dbo].[WmsDataRepairs]
+                WHERE [Id] = N'AddTwentyTestParts')
+            BEGIN
+                EXEC(N'
+                    INSERT INTO [dbo].[Czesci]
+                        ([Nazwa], [Sku], [Kategoria], [LokalizacjaMagazyn],
+                         [IloscNaStanie], [MinLevel], [MagazynId])
+                    SELECT
+                        source.[Nazwa],
+                        source.[Sku],
+                        source.[Kategoria],
+                        source.[Lokalizacja],
+                        source.[Ilosc],
+                        source.[MinLevel],
+                        warehouse.[Id]
+                    FROM (VALUES
+                        (N''Filtr oleju'', N''TST-001'', N''Filtry'', N''A1-10'', 24, 8, N''Magazyn A''),
+                        (N''Pasek klinowy'', N''TST-002'', N''Napęd'', N''A1-11'', 15, 5, N''Magazyn A''),
+                        (N''Czujnik temperatury'', N''TST-003'', N''Automatyka'', N''B1-01'', 9, 3, N''Magazyn B''),
+                        (N''Przekaźnik'', N''TST-004'', N''Elektryka'', N''B1-02'', 18, 6, N''Magazyn B''),
+                        (N''Bezpiecznik'', N''TST-005'', N''Elektryka'', N''C1-01'', 50, 15, N''Magazyn C''),
+                        (N''Łańcuch napędowy'', N''TST-006'', N''Napęd'', N''A2-10'', 7, 3, N''Magazyn A''),
+                        (N''Koło zębate'', N''TST-007'', N''Napęd'', N''A2-11'', 11, 4, N''Magazyn A''),
+                        (N''Smar techniczny'', N''TST-008'', N''Eksploatacyjne'', N''B2-01'', 32, 10, N''Magazyn B''),
+                        (N''Olej hydrauliczny'', N''TST-009'', N''Eksploatacyjne'', N''B2-02'', 20, 8, N''Magazyn B''),
+                        (N''Zawór kulowy'', N''TST-010'', N''Hydraulika'', N''C2-01'', 14, 5, N''Magazyn C''),
+                        (N''Siłownik pneumatyczny'', N''TST-011'', N''Pneumatyka'', N''C2-02'', 6, 2, N''Magazyn C''),
+                        (N''Przewód pneumatyczny'', N''TST-012'', N''Pneumatyka'', N''A3-10'', 40, 12, N''Magazyn A''),
+                        (N''Złączka pneumatyczna'', N''TST-013'', N''Pneumatyka'', N''B3-01'', 35, 10, N''Magazyn B''),
+                        (N''Sprężyna dociskowa'', N''TST-014'', N''Mechaniczne'', N''C3-01'', 22, 7, N''Magazyn C''),
+                        (N''Podkładka stalowa'', N''TST-015'', N''Elementy złączne'', N''A4-10'', 100, 30, N''Magazyn A''),
+                        (N''Nakrętka samohamowna'', N''TST-016'', N''Elementy złączne'', N''A4-11'', 80, 25, N''Magazyn A''),
+                        (N''Uszczelniacz wału'', N''TST-017'', N''Uszczelnienia'', N''B4-01'', 16, 6, N''Magazyn B''),
+                        (N''Wentylator szafy'', N''TST-018'', N''Elektryka'', N''B4-02'', 8, 3, N''Magazyn B''),
+                        (N''Pompa obiegowa'', N''TST-019'', N''Hydraulika'', N''C4-01'', 5, 2, N''Magazyn C''),
+                        (N''Sterownik PLC'', N''TST-020'', N''Automatyka'', N''C4-02'', 4, 2, N''Magazyn C'')
+                    ) AS source ([Nazwa], [Sku], [Kategoria], [Lokalizacja], [Ilosc], [MinLevel], [MagazynNazwa])
+                    INNER JOIN [dbo].[Magazyny] AS warehouse
+                        ON warehouse.[Nazwa] = source.[MagazynNazwa]
+                    WHERE NOT EXISTS (
+                        SELECT 1
+                        FROM [dbo].[Czesci] AS existing
+                        WHERE existing.[Sku] = source.[Sku]
+                    );
+                ');
+
+                INSERT INTO [dbo].[WmsDataRepairs] ([Id], [AppliedUtc])
+                VALUES (N'AddTwentyTestParts', SYSUTCDATETIME());
+            END;
+            """;
+
+        await db.Database.ExecuteSqlRawAsync(sql);
+    }
+
+    private static async Task SeedIfEmptyAsync(WmsDbContext db)
+    {
+        if (!await db.Magazyny.AnyAsync())
+        {
+            db.Magazyny.AddRange(
+                new Magazyn { Nazwa = "Magazyn A" },
+                new Magazyn { Nazwa = "Magazyn B" },
+                new Magazyn { Nazwa = "Magazyn C" }
+            );
+            await db.SaveChangesAsync();
+        }
+
+        if (await db.Czesci.AnyAsync())
+        {
+            return;
+        }
+
+        var warehouses = await db.Magazyny.OrderBy(m => m.Id).Take(3).ToListAsync();
+        var warehouseA = warehouses.ElementAtOrDefault(0);
+        var warehouseB = warehouses.ElementAtOrDefault(1) ?? warehouseA;
+        var warehouseC = warehouses.ElementAtOrDefault(2) ?? warehouseA;
+
+        db.Czesci.AddRange(
+            new Czesc { Nazwa = "Lozysko", Sku = "LOZ-01", Kategoria = "Podzespol trwaly", IloscNaStanie = 16, MinLevel = 8, LokalizacjaMagazyn = "A1-03", Magazyn = warehouseA },
+            new Czesc { Nazwa = "Silnik", Sku = "SIL-02", Kategoria = "Material eksploatacyjny", IloscNaStanie = 6, MinLevel = 10, LokalizacjaMagazyn = "B2-11", Magazyn = warehouseB },
+            new Czesc { Nazwa = "Uszczelka", Sku = "USZ-07", Kategoria = "Material eksploatacyjny", IloscNaStanie = 12, MinLevel = 5, LokalizacjaMagazyn = "A2-01", Magazyn = warehouseA },
+            new Czesc { Nazwa = "Sruba", Sku = "SRU-44", Kategoria = "Podzespol trwaly", IloscNaStanie = 40, MinLevel = 15, LokalizacjaMagazyn = "C4-09", Magazyn = warehouseC }
+        );
+
+        await db.SaveChangesAsync();
+    }
+
+    private static string GetStatusLabel(Czesc part)
+    {
+        var qty = part.IloscNaStanie.GetValueOrDefault(0);
+        var min = part.MinLevel.GetValueOrDefault(0);
+        if (qty <= 0)
+        {
+            return "BRAK";
+        }
+
+        if (qty <= min)
+        {
+            return "NISKI";
+        }
+
+        return "OK";
+    }
+
+    private static string GetStatusClass(Czesc part) => GetStatusLabel(part) switch
+    {
+        "BRAK" => "stocks-status--danger",
+        "NISKI" => "stocks-status--warn",
+        _ => "stocks-status--ok"
+    };
+
+    private IOrderedEnumerable<Czesc> ApplySorting(IEnumerable<Czesc> source)
+    {
+        Func<Czesc, object> keySelector = ActiveSort switch
+        {
+            SortField.Sku => p => p.Sku,
+            SortField.Kategoria => p => p.Kategoria ?? string.Empty,
+            SortField.Magazyn => p => p.Magazyn?.Nazwa ?? string.Empty,
+            SortField.Ilosc => p => p.IloscNaStanie.GetValueOrDefault(0),
+            SortField.MinLevel => p => p.MinLevel.GetValueOrDefault(0),
+            SortField.Status => p => GetStatusLabel(p),
+            _ => p => p.Nazwa
+        };
+
+        return SortDesc ? source.OrderByDescending(keySelector) : source.OrderBy(keySelector);
+    }
+
+    private static int ClampMin(int value, int min) => value < min ? min : value;
+
+    private async Task WarehouseChangedAsync(ChangeEventArgs args)
+    {
+        SelectedWarehouseId = int.TryParse(args.Value?.ToString(), out var warehouseId)
+            ? warehouseId
+            : null;
+        CurrentPage = 1;
+
+        var uri = SelectedWarehouseId.HasValue
+            ? $"/stocks?magazyn_id={SelectedWarehouseId.Value}"
+            : "/stocks";
+        Navigation.NavigateTo(uri, replace: true);
+        await LoadDataAsync();
+    }
+
+    private static string GetWarehouseClass(int warehouseId) => $"stocks-warehouse--{((warehouseId - 1) % 3 + 3) % 3 + 1}";
+
+    private static string? NormalizeOptional(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+
+        return value.Trim();
+    }
+
+    private void CancelForm()
+    {
+        EditingPartId = null;
+        PartForm = new StockPartForm();
+        IsFormOpen = false;
+    }
+
+    private void PrevPage()
+    {
+        if (CurrentPage > 1)
+        {
+            CurrentPage--;
+        }
+    }
+
+    private void NextPage()
+    {
+        if (CurrentPage < TotalPages)
+        {
+            CurrentPage++;
+        }
+    }
+
+    private void EnsurePageInRange()
+    {
+        if (CurrentPage < 1)
+        {
+            CurrentPage = 1;
+        }
+
+        if (CurrentPage > TotalPages)
+        {
+            CurrentPage = TotalPages;
+        }
+    }
+
+    private void SetSort(SortField field)
+    {
+        if (ActiveSort == field)
+        {
+            SortDesc = !SortDesc;
+        }
+        else
+        {
+            ActiveSort = field;
+            SortDesc = false;
+        }
+        CurrentPage = 1;
+    }
+
+    private string SortIndicator(SortField field)
+    {
+        if (ActiveSort != field)
+        {
+            return "<>";
+        }
+
+        return SortDesc ? "v" : "^";
+    }
+
+    private void SetMessage(string message, bool isError)
+    {
+        UserMessage = message;
+        MessageIsError = isError;
+    }
+
+    private static string FormatDbError(Exception ex)
+    {
+        var root = ex.GetBaseException();
+        if (root is null || root.Message == ex.Message)
+        {
+            return ex.Message;
+        }
+
+        return $"{ex.Message} | Root: {root.Message}";
+    }
+
+    private enum SortField
+    {
+        Nazwa,
+        Sku,
+        Kategoria,
+        Magazyn,
+        Ilosc,
+        MinLevel,
+        Status
+    }
+
+    private sealed class StockPartForm
+    {
+        [Required(ErrorMessage = "Nazwa jest wymagana.")]
+        [StringLength(255, ErrorMessage = "Maksymalnie 255 znaków.")]
+        public string Nazwa { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "SKU jest wymagane.")]
+        [StringLength(255, ErrorMessage = "Maksymalnie 255 znaków.")]
+        public string Sku { get; set; } = string.Empty;
+
+        [StringLength(100, ErrorMessage = "Maksymalnie 100 znaków.")]
+        public string? Kategoria { get; set; }
+
+        [StringLength(255, ErrorMessage = "Maksymalnie 255 znaków.")]
+        public string? LokalizacjaMagazyn { get; set; }
+
+        [Required(ErrorMessage = "Magazyn jest wymagany.")]
+        public int? MagazynId { get; set; }
+
+        [Range(0, 999999, ErrorMessage = "Ilość nie może być ujemna.")]
+        public int IloscNaStanie { get; set; }
+
+        [Range(0, 999999, ErrorMessage = "Min poziom nie może być ujemny.")]
+        public int MinLevel { get; set; }
+    }
+
+    private sealed class StockMovementForm
+    {
+        public int CzescId { get; set; }
+        public string NazwaCzesci { get; set; } = string.Empty;
+        public string TypRuchu { get; set; } = "Przyjecie";
+
+        [Range(1, 999999, ErrorMessage = "Ilość musi być większa od 0.")]
+        public int Ilosc { get; set; } = 1;
+
+        [StringLength(250, ErrorMessage = "Maksymalnie 250 znaków.")]
+        public string? Uwagi { get; set; }
+    }
+}
+

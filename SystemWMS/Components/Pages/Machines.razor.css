@@ -1,0 +1,353 @@
+.machines-page {
+    max-width: 1420px;
+    margin: 0 auto;
+}
+
+.machines-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 1rem;
+    margin-bottom: 0.9rem;
+}
+
+.machines-title {
+    margin: 0;
+    font-size: 1.4rem;
+    font-weight: 800;
+    color: #111827;
+}
+
+.machines-subtitle {
+    margin-top: 0.1rem;
+    color: #6b7280;
+    font-size: 0.92rem;
+}
+
+.machines-alert {
+    border-radius: 12px;
+    margin-bottom: 0.9rem;
+}
+
+.machines-loading {
+    margin-bottom: 0.8rem;
+    color: #475569;
+    font-weight: 700;
+    font-size: 0.9rem;
+}
+
+.machine-form-card {
+    border: 1px solid #e5e7eb;
+    background: #ffffff;
+    border-radius: 14px;
+    padding: 0.95rem 1rem 1rem 1rem;
+    margin-bottom: 1rem;
+}
+
+.machine-form-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.75rem;
+    margin-bottom: 0.65rem;
+}
+
+.machine-form-header h3 {
+    margin: 0;
+    font-size: 1.05rem;
+    font-weight: 800;
+}
+
+.machine-form-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.7rem;
+    margin-top: 0.5rem;
+}
+
+@media (max-width: 1200px) {
+    .machine-form-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 760px) {
+    .machine-form-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+.machine-form-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+}
+
+.machine-form-field label {
+    font-size: 0.82rem;
+    color: #6b7280;
+    font-weight: 700;
+}
+
+.machine-form-field--full {
+    grid-column: 1 / -1;
+}
+
+.machine-form-field--toggle {
+    padding-top: 0.1rem;
+}
+
+.machine-photo-hint {
+    margin-top: 0.3rem;
+    color: #6b7280;
+    font-size: 0.78rem;
+}
+
+.machine-photo-preview {
+    margin-top: 0.65rem;
+    max-width: 230px;
+    border: 1px solid #e5e7eb;
+    border-radius: 10px;
+    overflow: hidden;
+    background: #f9fafb;
+}
+
+.machine-photo-preview img {
+    width: 100%;
+    height: 140px;
+    object-fit: cover;
+    display: block;
+}
+
+.machine-form-actions {
+    margin-top: 0.8rem;
+    display: flex;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+}
+
+.machines-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+    gap: 0.9rem;
+    align-items: start;
+}
+
+.machine-empty-state {
+    border: 1px dashed #cbd5e1;
+    border-radius: 14px;
+    background: white;
+    padding: 1.2rem;
+}
+
+.machine-empty-state h4 {
+    margin: 0 0 0.35rem 0;
+    font-weight: 800;
+}
+
+.machine-empty-state p {
+    margin: 0 0 0.8rem 0;
+    color: #6b7280;
+}
+
+.machine-card {
+    background: white;
+    border: 1px solid #e5e7eb;
+    border-radius: 14px;
+    padding: 0.7rem 0.75rem 0.75rem 0.75rem;
+}
+
+.machine-card--enabled {
+    border-left: 5px solid rgba(34, 197, 94, 0.75);
+}
+
+.machine-card--disabled {
+    border-left: 5px solid rgba(239, 68, 68, 0.75);
+}
+
+.machine-card-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.5rem;
+    margin-bottom: 0.45rem;
+}
+
+.machine-badge {
+    font-size: 0.67rem;
+    font-weight: 800;
+    letter-spacing: 0.03em;
+    border-radius: 999px;
+    padding: 0.22rem 0.55rem;
+}
+
+.machine-badge--on {
+    color: #166534;
+    background: rgba(34, 197, 94, 0.16);
+}
+
+.machine-badge--off {
+    color: #991b1b;
+    background: rgba(239, 68, 68, 0.16);
+}
+
+.machine-badge--high {
+    color: #92400e;
+    background: rgba(245, 158, 11, 0.2);
+}
+
+.machine-badge--mid {
+    color: #1d4ed8;
+    background: rgba(59, 130, 246, 0.16);
+}
+
+.machine-badge--low {
+    color: #065f46;
+    background: rgba(16, 185, 129, 0.15);
+}
+
+.machine-photo {
+    width: 100%;
+    height: 98px;
+    border-radius: 10px;
+    object-fit: cover;
+    background: #eef2f7;
+    border: 1px solid #e5e7eb;
+}
+
+.machine-photo--placeholder {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    color: #6b7280;
+    font-size: 0.88rem;
+    font-weight: 700;
+}
+
+.machine-name {
+    margin-top: 0.55rem;
+    font-size: 1rem;
+    font-weight: 900;
+    color: #111827;
+}
+
+.machine-meta {
+    color: #6b7280;
+    font-size: 0.84rem;
+    margin-top: 0.08rem;
+}
+
+.machine-note {
+    font-size: 0.84rem;
+    color: #334155;
+    margin-top: 0.4rem;
+}
+
+.machine-section-title {
+    margin-top: 0.65rem;
+    color: #6b7280;
+    font-size: 0.75rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+}
+
+.machine-metric-row {
+    margin-top: 0.45rem;
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    font-size: 0.82rem;
+    color: #334155;
+    font-weight: 700;
+}
+
+.machine-progress {
+    margin-top: 0.22rem;
+    height: 7px;
+    background: #e5e7eb;
+    border-radius: 999px;
+    overflow: hidden;
+}
+
+.machine-progress-fill {
+    height: 100%;
+    border-radius: 999px;
+}
+
+.machine-progress-fill--safe {
+    background: linear-gradient(90deg, #10b981, #34d399);
+}
+
+.machine-progress-fill--mid {
+    background: linear-gradient(90deg, #f59e0b, #facc15);
+}
+
+.machine-progress-fill--high {
+    background: linear-gradient(90deg, #ef4444, #f97316);
+}
+
+.machine-actions {
+    margin-top: 0.75rem;
+    display: flex;
+    gap: 0.4rem;
+    flex-wrap: wrap;
+}
+
+.machine-action-btn {
+    border-radius: 10px;
+    font-size: 0.82rem;
+    font-weight: 700;
+    padding: 0.3rem 0.7rem;
+    border: 1px solid transparent;
+}
+
+.machine-action-btn--primary {
+    background: #2563eb;
+    color: white;
+}
+
+.machine-action-btn--primary:hover {
+    background: #1d4ed8;
+    color: white;
+}
+
+.machine-action-btn--ghost {
+    background: white;
+    border-color: #cbd5e1;
+    color: #334155;
+}
+
+.machine-action-btn--danger {
+    background: rgba(239, 68, 68, 0.1);
+    color: #b91c1c;
+    border-color: rgba(239, 68, 68, 0.25);
+}
+
+.machine-action-btn--warning {
+    background: rgba(245, 158, 11, 0.16);
+    color: #b45309;
+    border-color: rgba(245, 158, 11, 0.3);
+}
+
+.machine-action-btn--success {
+    background: rgba(34, 197, 94, 0.16);
+    color: #15803d;
+    border-color: rgba(34, 197, 94, 0.3);
+}
+
+.machine-footer-status {
+    margin-top: 0.7rem;
+    border-top: 1px solid rgba(0, 0, 0, 0.06);
+    padding-top: 0.55rem;
+    font-size: 0.8rem;
+    font-weight: 800;
+}
+
+.machine-footer-status--ok {
+    color: #16a34a;
+}
+
+.machine-footer-status--warning {
+    color: #ea580c;
+}

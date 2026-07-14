@@ -1,0 +1,18 @@
+/* Ogólny układ dashboardu (lew y panel + zawartość). */
+.dash-shell {
+    min-height: 100vh;
+    display: flex;
+    background: #f1f3f6;
+}
+
+.dash-main {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.dash-content {
+    padding: 1.25rem 1.5rem;
+}
+

@@ -1,0 +1,536 @@
+@page "/machines"
+@layout DashboardLayout
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.EntityFrameworkCore
+@using SystemWMS.Data
+@using SystemWMS.Models
+@inject IDbContextFactory<WmsDbContext> DbFactory
+
+<PageTitle>Maszyny</PageTitle>
+
+<div class="machines-page">
+    <header class="machines-header">
+        <div>
+            <h2 class="machines-title">Park Maszynowy</h2>
+            <div class="machines-subtitle">Monitoruj stan techniczny i zużycie części w czasie rzeczywistym.</div>
+        </div>
+        <button type="button" class="btn machine-action-btn machine-action-btn--primary" @onclick="OpenAddForm">
+            + Dodaj maszynę
+        </button>
+    </header>
+
+    @if (!string.IsNullOrWhiteSpace(UserMessage))
+    {
+        <div class="alert @(MessageIsError ? "alert-danger" : "alert-success") py-2 px-3 machines-alert" role="alert">
+            @UserMessage
+        </div>
+    }
+
+    @if (IsFormOpen)
+    {
+        <section class="machine-form-card">
+            <div class="machine-form-header">
+                <h3>@(EditingMachineId.HasValue ? "Edytuj maszynę" : "Nowa maszyna")</h3>
+                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="CancelEdit">Anuluj</button>
+            </div>
+
+            <EditForm Model="MachineForm" OnValidSubmit="SaveMachineAsync" class="machine-form">
+                <DataAnnotationsValidator />
+                <ValidationSummary />
+
+                <div class="machine-form-grid">
+                    <div class="machine-form-field">
+                        <label for="machineName">Nazwa maszyny</label>
+                        <InputText id="machineName" class="form-control" @bind-Value="MachineForm.Name" />
+                    </div>
+
+                    <div class="machine-form-field">
+                        <label for="machineLine">Linia / obszar</label>
+                        <InputText id="machineLine" class="form-control" @bind-Value="MachineForm.Line" />
+                    </div>
+
+                    <div class="machine-form-field">
+                        <label for="machinePriority">Priorytet</label>
+                        <InputSelect id="machinePriority" class="form-select" @bind-Value="MachineForm.Priority">
+                            <option value="Niski">Niski</option>
+                            <option value="Sredni">Średni</option>
+                            <option value="Wysoki">Wysoki</option>
+                        </InputSelect>
+                    </div>
+
+                    <div class="machine-form-field machine-form-field--toggle">
+                        <label for="machineEnabled">Status</label>
+                        <div class="form-check form-switch mt-2">
+                            <InputCheckbox id="machineEnabled" class="form-check-input" @bind-Value="MachineForm.IsEnabled" />
+                            <span class="ms-2">@(MachineForm.IsEnabled ? "Włączona" : "Wyłączona")</span>
+                        </div>
+                    </div>
+
+                    <div class="machine-form-field">
+                        <label for="bearingCurrent">Łożysko (zużycie)</label>
+                        <InputNumber id="bearingCurrent" class="form-control" @bind-Value="MachineForm.BearingCurrent" />
+                    </div>
+
+                    <div class="machine-form-field">
+                        <label for="bearingMax">Łożysko (limit)</label>
+                        <InputNumber id="bearingMax" class="form-control" @bind-Value="MachineForm.BearingMax" />
+                    </div>
+
+                    <div class="machine-form-field">
+                        <label for="motorCurrent">Silnik (zużycie)</label>
+                        <InputNumber id="motorCurrent" class="form-control" @bind-Value="MachineForm.MotorCurrent" />
+                    </div>
+
+                    <div class="machine-form-field">
+                        <label for="motorMax">Silnik (limit)</label>
+                        <InputNumber id="motorMax" class="form-control" @bind-Value="MachineForm.MotorMax" />
+                    </div>
+
+                    <div class="machine-form-field machine-form-field--full">
+                        <label for="machineDetails">Opis / notatka</label>
+                        <InputTextArea id="machineDetails" class="form-control" rows="2" @bind-Value="MachineForm.Note" />
+                    </div>
+
+                    <div class="machine-form-field machine-form-field--full">
+                        <label for="machinePhoto">Zdjęcie maszyny</label>
+                        <InputFile id="machinePhoto" OnChange="HandlePhotoUploadAsync" accept="image/*" />
+                        <div class="machine-photo-hint">Obsługiwane: JPG, PNG, WEBP (max 4 MB)</div>
+
+                        @if (!string.IsNullOrWhiteSpace(MachineForm.ImageDataUrl))
+                        {
+                            <div class="machine-photo-preview">
+                                <img src="@MachineForm.ImageDataUrl" alt="Podgląd zdjęcia maszyny" />
+                            </div>
+                        }
+                    </div>
+                </div>
+
+                <div class="machine-form-actions">
+                    <button type="submit" class="btn machine-action-btn machine-action-btn--primary">
+                        @(EditingMachineId.HasValue ? "Zapisz zmiany" : "Dodaj maszynę")
+                    </button>
+                    <button type="button" class="btn machine-action-btn machine-action-btn--ghost" @onclick="CancelEdit">
+                        Wyczyść
+                    </button>
+                </div>
+            </EditForm>
+        </section>
+    }
+
+    @if (IsBusy)
+    {
+        <div class="machines-loading">Ładowanie danych z bazy...</div>
+    }
+
+    <section class="machines-grid">
+        @if (MaszynamList.Count == 0)
+        {
+            <article class="machine-empty-state">
+                <h4>Brak maszyn</h4>
+                <p>Dodaj pierwszą maszynę, aby zacząć monitoring.</p>
+                <button type="button" class="btn machine-action-btn machine-action-btn--primary" @onclick="OpenAddForm">
+                    Dodaj pierwszą maszynę
+                </button>
+            </article>
+        }
+        else
+        {
+            @foreach (var machine in MaszynamList)
+            {
+                <article class="machine-card @(machine.CzyWlaczona ? "machine-card--enabled" : "machine-card--disabled")">
+                    <div class="machine-card-top">
+                        <span class="machine-badge @(machine.CzyWlaczona ? "machine-badge--on" : "machine-badge--off")">
+                            @(machine.CzyWlaczona ? "WŁĄCZONA" : "WYŁĄCZONA")
+                        </span>
+                        <span class="machine-badge @GetPriorityClass(machine.Priorytet)">
+                            @machine.Priorytet.ToUpperInvariant()
+                        </span>
+                    </div>
+
+                    @if (!string.IsNullOrWhiteSpace(GetImageDataUrl(machine)))
+                    {
+                        <img class="machine-photo" src="@GetImageDataUrl(machine)" alt="@($"Zdjęcie maszyny {machine.Nazwa}")" />
+                    }
+                    else
+                    {
+                        <div class="machine-photo machine-photo--placeholder">Brak zdjęcia</div>
+                    }
+
+                    <div class="machine-name">@machine.Nazwa</div>
+                    <div class="machine-meta">@machine.Linia</div>
+                    @if (!string.IsNullOrWhiteSpace(machine.Notatka))
+                    {
+                        <div class="machine-note">@machine.Notatka</div>
+                    }
+
+                    <div class="machine-section-title">Podzespoły / materiały</div>
+
+                    <div class="machine-metric-row">
+                        <span>Łożysko</span>
+                        <span>@machine.LozyskoBiezace / @machine.LozyskoMax (@ComputePercent(machine.LozyskoBiezace, machine.LozyskoMax)%)</span>
+                    </div>
+                    <div class="machine-progress">
+                        <div class="machine-progress-fill @GetProgressClass(ComputePercent(machine.LozyskoBiezace, machine.LozyskoMax))"
+                             style="width:@ComputePercent(machine.LozyskoBiezace, machine.LozyskoMax)%"></div>
+                    </div>
+
+                    <div class="machine-metric-row">
+                        <span>Silnik</span>
+                        <span>@machine.SilnikBiezace / @machine.SilnikMax (@ComputePercent(machine.SilnikBiezace, machine.SilnikMax)%)</span>
+                    </div>
+                    <div class="machine-progress">
+                        <div class="machine-progress-fill @GetProgressClass(ComputePercent(machine.SilnikBiezace, machine.SilnikMax))"
+                             style="width:@ComputePercent(machine.SilnikBiezace, machine.SilnikMax)%"></div>
+                    </div>
+
+                    <div class="machine-actions">
+                        <button type="button" class="btn machine-action-btn machine-action-btn--ghost" @onclick="() => EditMachine(machine.Id)">Edytuj</button>
+                        <button type="button" class="btn machine-action-btn machine-action-btn--danger" @onclick="() => DeleteMachine(machine.Id)">Usuń</button>
+                        <button type="button" class="btn machine-action-btn @(machine.CzyWlaczona ? "machine-action-btn--warning" : "machine-action-btn--success")"
+                                @onclick="() => TogglePower(machine.Id)">
+                            @(machine.CzyWlaczona ? "Wyłącz" : "Włącz")
+                        </button>
+                    </div>
+
+                    <div class="machine-footer-status @(NeedsIntervention(machine) ? "machine-footer-status--warning" : "machine-footer-status--ok")">
+                        @(NeedsIntervention(machine) ? "Wymaga interwencji serwisowej" : "Monitorowanie w toku")
+                    </div>
+                </article>
+            }
+        }
+    </section>
+</div>
+
+@code {
+    private List<Maszyna> MaszynamList { get; set; } = new();
+
+    private MachineFormModel MachineForm { get; set; } = new();
+    private int? EditingMachineId { get; set; }
+    private bool IsFormOpen { get; set; }
+    private bool IsBusy { get; set; }
+    private string? UserMessage { get; set; }
+    private bool MessageIsError { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadMachinesAsync();
+    }
+
+    private void OpenAddForm()
+    {
+        EditingMachineId = null;
+        MachineForm = new MachineFormModel();
+        IsFormOpen = true;
+        SetMessage(null, false);
+    }
+
+    private void EditMachine(int id)
+    {
+        var machine = MaszynamList.FirstOrDefault(m => m.Id == id);
+        if (machine is null)
+        {
+            SetMessage("Nie znaleziono maszyny do edycji.", true);
+            return;
+        }
+
+        EditingMachineId = id;
+        MachineForm = new MachineFormModel
+        {
+            Name = machine.Nazwa,
+            Line = machine.Linia,
+            Priority = machine.Priorytet,
+            IsEnabled = machine.CzyWlaczona,
+            BearingCurrent = machine.LozyskoBiezace,
+            BearingMax = machine.LozyskoMax,
+            MotorCurrent = machine.SilnikBiezace,
+            MotorMax = machine.SilnikMax,
+            Note = machine.Notatka,
+            ImageBytes = machine.Zdjecie,
+            ImageContentType = machine.ZdjecieContentType,
+            ImageDataUrl = GetImageDataUrl(machine)
+        };
+        IsFormOpen = true;
+        SetMessage($"Edytujesz maszynę: {machine.Nazwa}", false);
+    }
+
+    private async Task SaveMachineAsync()
+    {
+        try
+        {
+            await using var db = await DbFactory.CreateDbContextAsync();
+            if (EditingMachineId.HasValue)
+            {
+                var existing = await db.Maszyny.FirstOrDefaultAsync(m => m.Id == EditingMachineId.Value);
+                if (existing is null)
+                {
+                    SetMessage("Maszyna do edycji nie istnieje.", true);
+                    return;
+                }
+
+                existing.Nazwa = MachineForm.Name.Trim();
+                existing.Linia = MachineForm.Line.Trim();
+                existing.Priorytet = MachineForm.Priority;
+                existing.CzyWlaczona = MachineForm.IsEnabled;
+                existing.LozyskoBiezace = ClampToPositive(MachineForm.BearingCurrent);
+                existing.LozyskoMax = EnsurePositiveLimit(MachineForm.BearingMax);
+                existing.SilnikBiezace = ClampToPositive(MachineForm.MotorCurrent);
+                existing.SilnikMax = EnsurePositiveLimit(MachineForm.MotorMax);
+                existing.Notatka = MachineForm.Note?.Trim();
+                existing.Zdjecie = MachineForm.ImageBytes;
+                existing.ZdjecieContentType = MachineForm.ImageContentType;
+                existing.ZaktualizowanoUtc = DateTime.UtcNow;
+
+                SetMessage($"Zapisano zmiany dla: {existing.Nazwa}", false);
+            }
+            else
+            {
+                var newMachine = new Maszyna
+                {
+                    Nazwa = MachineForm.Name.Trim(),
+                    Linia = MachineForm.Line.Trim(),
+                    Priorytet = MachineForm.Priority,
+                    CzyWlaczona = MachineForm.IsEnabled,
+                    LozyskoBiezace = ClampToPositive(MachineForm.BearingCurrent),
+                    LozyskoMax = EnsurePositiveLimit(MachineForm.BearingMax),
+                    SilnikBiezace = ClampToPositive(MachineForm.MotorCurrent),
+                    SilnikMax = EnsurePositiveLimit(MachineForm.MotorMax),
+                    Notatka = MachineForm.Note?.Trim(),
+                    Zdjecie = MachineForm.ImageBytes,
+                    ZdjecieContentType = MachineForm.ImageContentType,
+                    UtworzonoUtc = DateTime.UtcNow,
+                    ZaktualizowanoUtc = DateTime.UtcNow
+                };
+
+                db.Maszyny.Add(newMachine);
+                SetMessage($"Dodano maszynę: {newMachine.Nazwa}", false);
+            }
+
+            await db.SaveChangesAsync();
+            await LoadMachinesAsync();
+            EditingMachineId = null;
+            MachineForm = new MachineFormModel();
+            IsFormOpen = false;
+        }
+        catch (Exception ex)
+        {
+            SetMessage($"Błąd zapisu do bazy: {ex.Message}", true);
+        }
+    }
+
+    private async Task DeleteMachine(int id)
+    {
+        try
+        {
+            await using var db = await DbFactory.CreateDbContextAsync();
+            var machine = await db.Maszyny.FirstOrDefaultAsync(m => m.Id == id);
+            if (machine is null)
+            {
+                SetMessage("Nie znaleziono maszyny do usunięcia.", true);
+                return;
+            }
+
+            db.Maszyny.Remove(machine);
+            await db.SaveChangesAsync();
+            await LoadMachinesAsync();
+            SetMessage($"Usunięto maszynę: {machine.Nazwa}", false);
+
+            if (EditingMachineId == id)
+            {
+                CancelEdit();
+            }
+        }
+        catch (Exception ex)
+        {
+            SetMessage($"Błąd usuwania z bazy: {ex.Message}", true);
+        }
+    }
+
+    private async Task TogglePower(int id)
+    {
+        try
+        {
+            await using var db = await DbFactory.CreateDbContextAsync();
+            var machine = await db.Maszyny.FirstOrDefaultAsync(m => m.Id == id);
+            if (machine is null)
+            {
+                SetMessage("Nie znaleziono maszyny do przełączenia.", true);
+                return;
+            }
+
+            machine.CzyWlaczona = !machine.CzyWlaczona;
+            machine.ZaktualizowanoUtc = DateTime.UtcNow;
+            await db.SaveChangesAsync();
+            await LoadMachinesAsync();
+            SetMessage($"{machine.Nazwa}: {(machine.CzyWlaczona ? "włączona" : "wyłączona")}.", false);
+        }
+        catch (Exception ex)
+        {
+            SetMessage($"Błąd aktualizacji statusu: {ex.Message}", true);
+        }
+    }
+
+    private async Task HandlePhotoUploadAsync(InputFileChangeEventArgs e)
+    {
+        var file = e.File;
+        if (file is null)
+        {
+            return;
+        }
+
+        if (!file.ContentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
+        {
+            SetMessage("Wybrany plik nie jest obrazem.", true);
+            return;
+        }
+
+        const long maxFileSize = 4 * 1024 * 1024;
+        if (file.Size > maxFileSize)
+        {
+            SetMessage("Zdjęcie jest za duże. Maksymalny rozmiar to 4 MB.", true);
+            return;
+        }
+
+        await using var fileStream = file.OpenReadStream(maxFileSize);
+        using var ms = new MemoryStream();
+        await fileStream.CopyToAsync(ms);
+        var imageBytes = ms.ToArray();
+        MachineForm.ImageBytes = imageBytes;
+        MachineForm.ImageContentType = file.ContentType;
+        MachineForm.ImageDataUrl = $"data:{file.ContentType};base64,{Convert.ToBase64String(imageBytes)}";
+
+        SetMessage($"Załadowano zdjęcie: {file.Name}", false);
+    }
+
+    private void CancelEdit()
+    {
+        EditingMachineId = null;
+        MachineForm = new MachineFormModel();
+        IsFormOpen = false;
+        SetMessage(null, false);
+    }
+
+    private void SetMessage(string? message, bool isError)
+    {
+        UserMessage = message;
+        MessageIsError = isError;
+    }
+
+    private static int ClampToPositive(int value) => value < 0 ? 0 : value;
+    private static int EnsurePositiveLimit(int value) => value <= 0 ? 1 : value;
+
+    private static bool NeedsIntervention(Maszyna machine) =>
+        ComputePercent(machine.LozyskoBiezace, machine.LozyskoMax) >= 85
+        || ComputePercent(machine.SilnikBiezace, machine.SilnikMax) >= 85
+        || !machine.CzyWlaczona;
+
+    private static int ComputePercent(int current, int max)
+    {
+        if (max <= 0)
+        {
+            return 0;
+        }
+
+        var rawPercent = (int)Math.Round((double)current / max * 100);
+        if (rawPercent < 0)
+        {
+            return 0;
+        }
+
+        return rawPercent > 100 ? 100 : rawPercent;
+    }
+
+    private static string GetProgressClass(int percent)
+    {
+        if (percent >= 85)
+        {
+            return "machine-progress-fill--high";
+        }
+
+        return percent >= 60 ? "machine-progress-fill--mid" : "machine-progress-fill--safe";
+    }
+
+    private static string GetPriorityClass(string priority) => priority switch
+    {
+        "Wysoki" => "machine-badge--high",
+        "Sredni" => "machine-badge--mid",
+        _ => "machine-badge--low"
+    };
+
+    private async Task LoadMachinesAsync()
+    {
+        IsBusy = true;
+        try
+        {
+            await using var db = await DbFactory.CreateDbContextAsync();
+            await EnsureSeedDataAsync(db);
+            MaszynamList = await db.Maszyny
+                .AsNoTracking()
+                .OrderByDescending(m => m.Id)
+                .ToListAsync();
+        }
+        catch (Exception ex)
+        {
+            SetMessage($"Błąd odczytu z bazy: {ex.Message}", true);
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    private static async Task EnsureSeedDataAsync(WmsDbContext db)
+    {
+        if (await db.Maszyny.AnyAsync())
+        {
+            return;
+        }
+
+        var now = DateTime.UtcNow;
+        await db.SaveChangesAsync();
+    }
+
+    private static string? GetImageDataUrl(Maszyna machine)
+    {
+        if (machine.Zdjecie is null || machine.Zdjecie.Length == 0 || string.IsNullOrWhiteSpace(machine.ZdjecieContentType))
+        {
+            return null;
+        }
+
+        return $"data:{machine.ZdjecieContentType};base64,{Convert.ToBase64String(machine.Zdjecie)}";
+    }
+
+    private sealed class MachineFormModel
+    {
+        [Required(ErrorMessage = "Nazwa maszyny jest wymagana.")]
+        [StringLength(80, ErrorMessage = "Nazwa może mieć maksymalnie 80 znaków.")]
+        public string Name { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Linia / obszar są wymagane.")]
+        [StringLength(80, ErrorMessage = "Pole może mieć maksymalnie 80 znaków.")]
+        public string Line { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Priorytet jest wymagany.")]
+        public string Priority { get; set; } = "Sredni";
+        public bool IsEnabled { get; set; } = true;
+
+        [Range(0, 9999, ErrorMessage = "Wartość musi być dodatnia.")]
+        public int BearingCurrent { get; set; }
+
+        [Range(1, 9999, ErrorMessage = "Limit musi być większy od 0.")]
+        public int BearingMax { get; set; } = 100;
+
+        [Range(0, 9999, ErrorMessage = "Wartość musi być dodatnia.")]
+        public int MotorCurrent { get; set; }
+
+        [Range(1, 9999, ErrorMessage = "Limit musi być większy od 0.")]
+        public int MotorMax { get; set; } = 100;
+
+        [StringLength(180, ErrorMessage = "Notatka może mieć maksymalnie 180 znaków.")]
+        public string? Note { get; set; }
+
+        public byte[]? ImageBytes { get; set; }
+        public string? ImageContentType { get; set; }
+        public string? ImageDataUrl { get; set; }
+    }
+}
+

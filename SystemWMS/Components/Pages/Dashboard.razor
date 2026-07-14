@@ -1,0 +1,220 @@
+@page "/dashboard"
+@layout DashboardLayout
+
+<PageTitle>Panel Główny</PageTitle>
+
+<div class="dash-page">
+    <header class="dash-page-header">
+        <div>
+            <h2 class="dash-title">Panel Główny</h2>
+            <div class="dash-subtitle">
+                data aktualizacji: <strong>@LastUpdated.ToString("yyyy-MM-dd")</strong>
+            </div>
+        </div>
+
+        <div class="dash-sim-tabs">
+            <button class="dash-sim-tab @(ActiveSimulation == SimulationMode.Day ? "active" : null)"
+                    @onclick="() => SetSimulation(SimulationMode.Day)">
+                Symuluj dzień
+            </button>
+            <button class="dash-sim-tab @(ActiveSimulation == SimulationMode.Month ? "active" : null)"
+                    @onclick="() => SetSimulation(SimulationMode.Month)">
+                Symuluj miesiąc
+            </button>
+        </div>
+    </header>
+
+    <section class="dash-kpi-grid" aria-label="KPI">
+        <div class="dash-kpi-card dash-kpi-card--blue">
+            <div class="dash-kpi-top">
+                <div class="dash-kpi-label">Maszyny wzywające interwencji</div>
+                <div class="dash-kpi-pill">demo</div>
+            </div>
+            <div class="dash-kpi-value">@KpiInterventions</div>
+            <div class="dash-kpi-footer">
+                status: <span class="dash-kpi-status">@KpiInterventionsStatus</span>
+            </div>
+        </div>
+
+        <div class="dash-kpi-card dash-kpi-card--green">
+            <div class="dash-kpi-top">
+                <div class="dash-kpi-label">Niski stan magazynowy</div>
+                <div class="dash-kpi-pill">alert</div>
+            </div>
+            <div class="dash-kpi-value">@KpiLowStock</div>
+            <div class="dash-kpi-footer">
+                limit: <span class="dash-kpi-status">@LowStockMinLevel</span>
+            </div>
+        </div>
+
+        <div class="dash-kpi-card dash-kpi-card--indigo">
+            <div class="dash-kpi-top">
+                <div class="dash-kpi-label">Otwarte zgłoszenia</div>
+                <div class="dash-kpi-pill">SLA</div>
+            </div>
+            <div class="dash-kpi-value">@KpiOpenOrders</div>
+            <div class="dash-kpi-footer">
+                przydziały: <span class="dash-kpi-status">@KpiOpenOrdersNewToday</span>
+            </div>
+        </div>
+
+        <div class="dash-kpi-card dash-kpi-card--amber">
+            <div class="dash-kpi-top">
+                <div class="dash-kpi-label">Sprawne maszyny</div>
+                <div class="dash-kpi-pill">uptime</div>
+            </div>
+            <div class="dash-kpi-value">@KpiUptimePercent%</div>
+            <div class="dash-kpi-progress" aria-label="Progres sprawności">
+                <div class="dash-kpi-progress-bar" style="width:@KpiUptimePercent%"></div>
+            </div>
+            <div class="dash-kpi-footer dash-kpi-footer--row">
+                <span>sprawność</span>
+                <span class="dash-kpi-status @KpiUptimePercentClass">@KpiUptimePercentLabel</span>
+            </div>
+        </div>
+    </section>
+
+    <section class="dash-content-grid">
+        <div class="dash-table-card">
+            <div class="dash-card-header">
+                <div class="dash-card-title">Najnowsze zgłoszenia krytyczne</div>
+                <div class="dash-card-meta">ostatnie 7 dni</div>
+            </div>
+
+            <div class="dash-table-wrap">
+                <table class="table table-sm table-hover dash-table">
+                    <thead>
+                        <tr>
+                            <th style="width: 70px;">ID</th>
+                            <th>Temat</th>
+                            <th style="width: 160px;">Maszyna</th>
+                            <th style="width: 120px;">Data</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var row in CriticalRows)
+                        {
+                            <tr>
+                                <td>@row.Id</td>
+                                <td>@row.Topic</td>
+                                <td>@row.Machine</td>
+                                <td>@row.Date.ToString("yyyy-MM-dd")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="dash-chart-card">
+            <div class="dash-card-header">
+                <div class="dash-card-title">Otwarte zgłoszenia wg priorytetu</div>
+                <div class="dash-card-meta">@ActiveSimulationLabel</div>
+            </div>
+
+            <div class="dash-chart">
+                <div class="dash-chart-bars" aria-label="Wykres słupkowy">
+                    @foreach (var b in PriorityBars)
+                    {
+                        <div class="dash-chart-bar-wrap" title="@b.Label: @b.Value">
+                            <div class="dash-chart-bar" style="height:@b.HeightPxpx; background:@b.Color"></div>
+                            <div class="dash-chart-bar-label">@b.Label</div>
+                        </div>
+                    }
+                </div>
+
+                <div class="dash-chart-legend">
+                    @foreach (var b in PriorityBars)
+                    {
+                        <span class="dash-legend-item">
+                            <span class="dash-legend-dot" style="background:@b.Color"></span>
+                            @b.Value.ToString()
+                        </span>
+                    }
+                </div>
+            </div>
+
+            <div class="dash-mini-callout">
+                <div class="dash-mini-callout-label">Otwarta tendencja</div>
+                <div class="dash-mini-callout-value">
+                    @OpenTrendDirection
+                    <span class="dash-mini-callout-sub">(@OpenTrendDelta%)</span>
+                </div>
+            </div>
+        </div>
+    </section>
+</div>
+
+@code {
+    private DateTime LastUpdated { get; set; } = DateTime.Today;
+
+    private SimulationMode ActiveSimulation { get; set; } = SimulationMode.Day;
+    private string ActiveSimulationLabel => ActiveSimulation == SimulationMode.Day ? "symulacja: dzień" : "symulacja: miesiąc";
+
+    private int KpiInterventions { get; set; } = 1;
+    private string KpiInterventionsStatus => KpiInterventions == 1 ? "1/1" : "w trakcie";
+
+    private int KpiLowStock { get; set; } = 0;
+    private int LowStockMinLevel { get; set; } = 2;
+
+    private int KpiOpenOrders { get; set; } = 1;
+    private int KpiOpenOrdersNewToday { get; set; } = 0;
+
+    private int KpiUptimePercent { get; set; } = 50;
+    private string KpiUptimePercentClass => KpiUptimePercent >= 70 ? "high" : KpiUptimePercent >= 40 ? "mid" : "low";
+    private string KpiUptimePercentLabel => KpiUptimePercent >= 70 ? "wysoka" : KpiUptimePercent >= 40 ? "średnia" : "nisko";
+
+    private string OpenTrendDirection => ActiveSimulation == SimulationMode.Day ? "wzrasta" : "stabilizuje się";
+    private int OpenTrendDelta => ActiveSimulation == SimulationMode.Day ? 5 : -2;
+
+    private List<CriticalRow> CriticalRows = new()
+    {
+        new CriticalRow { Id = "4/18", Topic = "Awaria zgłoszona: Zutyka ciec..." , Machine = "Tokarka", Date = new DateTime(2026, 6, 10) }
+    };
+
+    private List<PriorityBar> PriorityBars => BuildPriorityBars(ActiveSimulation);
+
+    private void SetSimulation(SimulationMode mode)
+    {
+        ActiveSimulation = mode;
+
+        // To tylko demo - w docelowej wersji te wartości podepniesz pod dane (EF/HTTP).
+        KpiOpenOrders = mode == SimulationMode.Day ? 1 : 2;
+        KpiUptimePercent = mode == SimulationMode.Day ? 50 : 62;
+    }
+
+    private static List<PriorityBar> BuildPriorityBars(SimulationMode mode)
+    {
+        // Proste słupki bez biblioteki wykresów.
+        // Wysokość w pikselach, aby łatwo dopasować styl.
+        var baseHeight = mode == SimulationMode.Day ? 70 : 85;
+        return new List<PriorityBar>
+        {
+            new PriorityBar { Label = "Wysokie", Value = mode == SimulationMode.Day ? 3 : 4, Color = "#ef4444", HeightPx = baseHeight },
+            new PriorityBar { Label = "Średnie", Value = mode == SimulationMode.Day ? 2 : 3, Color = "#f59e0b", HeightPx = baseHeight * 0.7f },
+            new PriorityBar { Label = "Niskie", Value = mode == SimulationMode.Day ? 1 : 2, Color = "#22c55e", HeightPx = baseHeight * 0.45f }
+        };
+    }
+
+    private enum SimulationMode { Day, Month }
+
+    private record CriticalRow
+    {
+        public string Id { get; set; } = string.Empty;
+        public string Topic { get; set; } = string.Empty;
+        public string Machine { get; set; } = string.Empty;
+        public DateTime Date { get; set; }
+    }
+
+    private record PriorityBar
+    {
+        public string Label { get; set; } = string.Empty;
+        public int Value { get; set; }
+        public string Color { get; set; } = string.Empty;
+        public float HeightPx { get; set; }
+
+        // helper do użycia w stylach (unikamy konwersji w razor)
+        public string HeightPxpx => $"{HeightPx:0}px";
+    }
+}
+
